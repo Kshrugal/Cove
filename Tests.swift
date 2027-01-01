@@ -89,6 +89,63 @@ import Foundation
     let independent = Desk(base)
     precondition(
       independent.shelf.isEmpty && independent.current.url == base && desk.current.url == b)
+    let snapshot = Layout("Trial", desk)
+    let decoded = try JSONDecoder().decode(Layout.self, from: JSONEncoder().encode(snapshot))
+    decoded.restore(independent)
+    precondition(
+      independent.current.url == desk.current.url && independent.tabs.count == desk.tabs.count)
+    let now = Date()
+    try fm.setAttributes(
+      [.modificationDate: Calendar.current.date(byAdding: .day, value: -1, to: now)!],
+      ofItemAtPath: imageURL.path)
+    let entries = [Entry(f), Entry(imageURL)]
+    precondition(Grouping.modified.sections(entries, now: now).map(\.id) == ["Today", "Yesterday"])
+    precondition(Grouping.kind.sections(entries).count == 2)
+    precondition(Grouping.size.sections(entries).first?.id == "Under 1 MB")
+    let archive = a.appendingPathComponent("Example.zip")
+    try makeArchive([f, second], to: archive)
+    let archiveBytes = try Data(contentsOf: archive)
+    let header = archiveBytes.prefix(2)
+    precondition(header == Data("PK".utf8))
+    do {
+      try makeArchive([f], to: archive)
+      fatalError("Overwrote archive")
+    } catch {}
+    let missing = a.appendingPathComponent("missing.txt")
+    let partial = a.appendingPathComponent("partial.zip")
+    do {
+      try makeArchive([f, missing], to: partial)
+      fatalError("Partial archive accepted")
+    } catch {}
+    precondition(!fm.fileExists(atPath: partial.path))
+    let odd = a.appendingPathComponent("-[test] space.txt")
+    try Data("literal".utf8).write(to: odd)
+    let literal = a.appendingPathComponent("literal.zip")
+    try makeArchive([odd], to: literal)
+    let check = Process()
+    check.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+    check.arguments = ["-Z1", literal.path]
+    let output = Pipe()
+    check.standardOutput = output
+    try check.run()
+    let names = output.fileHandleForReading.readDataToEndOfFile()
+    check.waitUntilExit()
+    precondition(
+      check.terminationStatus == 0
+        && String(decoding: names, as: UTF8.self) == odd.lastPathComponent + "\n")
+    let original = try Data(contentsOf: archive)
+    precondition(original == archiveBytes)
+    let special = "Work %20: Summer"
+    precondition(SearchSpec(SearchSpec.tagQuery(special)).tag == special.lowercased())
+    if CommandLine.arguments.contains("--tags") {
+      try updateTag("Client", f)
+      try updateTag("Review", f)
+      precondition(SearchSpec("tag:review").matchesMetadata(Entry(f)))
+      precondition(!SearchSpec("tag:view").matchesMetadata(Entry(f)))
+      try updateTag("Client", f, remove: true)
+      precondition(Entry(URL(fileURLWithPath: f.path)).tags == ["Review"])
+    }
+    print("Workspace restoration, grouped browsing and ZIP creation passed")
     print("Search predicates, media filtering, gallery, shelf and window isolation passed")
     print(
       "Copy, move, collision, recursion, filter, search, queue, duplicate, undo, tabs and history passed"

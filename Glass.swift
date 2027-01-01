@@ -95,6 +95,7 @@ struct Storage: View {
 }
 typealias LocalState<T> = State<T>
 struct GlassControls: View {
+  @AppStorage("countHomeChildren") var countHomeChildren = false
   @LocalState var show = false
   @AppStorage("density") var density = 0.23
   @AppStorage("thumbnails") var thumbs = true
@@ -110,7 +111,10 @@ struct GlassControls: View {
           Text("Frosted")
         }.font(.caption)
         Toggle("Show thumbnails", isOn: $thumbs)
+        Toggle("Count items in Home folders", isOn: $countHomeChildren)
+          .help("Counting protected folders can trigger macOS access prompts.")
         Button("Reset appearance") {
+          countHomeChildren = false
           density = 0.23
           thumbs = true
         }
