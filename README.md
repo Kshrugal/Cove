@@ -2,7 +2,19 @@
 
 Cove is a native SwiftUI and AppKit file manager for macOS. Browse two locations at once, collect files across tabs and review photos or videos in the same window.
 
-Build with `./build.sh` and open `Cove.app`. The app starts in Home. macOS may request access when you visit protected folders.
+[Download Cove 1.3 for Mac](https://github.com/Kshrugal/Cove/releases/download/v1.3/Cove-1.3-universal.dmg) · [Release notes and SHA-256 checksum](https://github.com/Kshrugal/Cove/releases/tag/v1.3)
+
+## Install
+
+Cove targets macOS 14 or later on Apple silicon and Intel. Open the disk image, drag Cove into Applications, eject the image and launch Cove from Applications. Cove starts in Home. macOS may request access when you visit protected folders.
+
+The app is ad hoc signed and has no Developer ID signature or Apple notarization. macOS may block the downloaded app. See [Apple’s app safety guidance](https://support.apple.com/en-us/102445) or build from source using the instructions below.
+
+To check the download, put the DMG and its `.sha256` file in the same directory and run this command from that directory.
+
+```sh
+shasum -a 256 -c Cove-1.3-universal.dmg.sha256
+```
 
 ## What’s new in 1.3
 
@@ -11,14 +23,14 @@ Build with `./build.sh` and open `Cove.app`. The app starts in Home. macOS may r
 | Find an action | Press ⌘K and type part of an action, pinned path or workspace name. Return runs the highlighted item. Escape dismisses the panel. |
 | Group a folder | Open the sort menu and choose Date Modified, Kind, Size or None. List and grid use the same display order. |
 | Save a workspace | Press ⌥⌘S to name the current arrangement. Use the sidebar to restore it. The workspace menu lets you switch back or forget a saved layout. |
-| Tag files | Right-click a selection and choose Finder Tags. Search with `tag:review` or pick a tag in the type filter. |
+| Tag files | Right-click a selection and choose Finder Tags. Match a complete tag name with `tag:review` or pick a tag in the type filter. |
 | Create a ZIP | Select items in the same folder and choose Tools → Compress. Existing archive names are protected. |
 | Invert selection | Press ⇧⌘I. The selection toolbar also offers Quick Look, shelf, copy and more actions. |
 | Copy to a favorite | Drop local files on a sidebar folder to queue a copy. |
 
 Workspaces store folder paths, view modes, filters, search text, thumbnail sizes, sort order and split-pane settings in local preferences. A restored recursive search runs again. Forgetting a workspace leaves files untouched. The temporary Switch Back entry lasts for the window session.
 
-Grid counts include immediate children of local folders and respect the hidden-file setting. Counting stops after 1,000 items. Size groups use decimal file sizes and keep folders separate. Date groups use local calendar days. Tag names use macOS metadata and require a writable volume that supports tags. ZIP creation uses the system zip tool, stores symbolic links as links and does not preserve all Finder metadata. Keep originals if metadata matters.
+Grid counts include immediate children of local folders and respect the hidden-file setting. Counting stops after 1,000 items. Counts for direct children of Home are off by default to avoid unexpected permission prompts. Use the half-filled circle in the toolbar to enable them. Size groups use decimal file sizes and keep folders separate. Date groups use local calendar days. Tag names use macOS metadata and require a writable volume that supports tags. ZIP creation uses the system zip tool, stores symbolic links as links and does not preserve all Finder metadata. Keep originals if metadata matters.
 
 ## Glass and windows
 
@@ -75,3 +87,8 @@ open Cove.app
 ```
 
 Use `./test.sh` for a faster model check on a volume without Finder tags. Generated bundles and build caches are ignored by Git.
+
+
+### Packaging
+
+Run `./package.sh` on macOS to build a universal disk image in `.build/`. It compiles in a clean staging directory, verifies the image, mounts it read-only, checks both executable architectures, compares the app contents and writes a SHA-256 sidecar. This script uses local ad hoc signing only.
