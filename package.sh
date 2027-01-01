@@ -29,7 +29,11 @@ hdiutil verify -quiet "$stage/$name"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$stage/$name"
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 [[ "$(plutil -extract CFBundleShortVersionString raw "$mount/Cove.app/Contents/Info.plist")" == "$version" ]]
-lipo "$mount/Cove.app/Contents/MacOS/Cove" -verify_arch arm64 x86_64
+binary="$mount/Cove.app/Contents/MacOS/Cove"
+lipo -archs "$binary"
+for arch in arm64 x86_64; do
+  lipo "$binary" -verify_arch "$arch"
+done
 codesign --verify --strict --all-architectures --verbose=2 "$mount/Cove.app"
 diff -qr "$app" "$mount/Cove.app"
 hdiutil detach "$mount"
