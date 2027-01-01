@@ -131,6 +131,7 @@ struct TagDots: View {
   }
 }
 struct TagMenu: View {
+  let p: Pane
   let d: Desk
   let urls: Set<URL>
   var body: some View {
@@ -148,7 +149,7 @@ struct TagMenu: View {
       Button("Add Custom Tag…") {
         if let name = d.prompt("Add Finder Tag", "") { d.changeTag(name, urls: urls) }
       }
-      let tags = Set(urls.flatMap { Entry($0).tags })
+      let tags = Set(p.items.lazy.filter { urls.contains($0.id) }.flatMap(\.tags))
       if !tags.isEmpty {
         Divider()
         ForEach(tags.sorted(), id: \.self) { tag in
@@ -172,7 +173,7 @@ struct SelectionTools: View {
       Menu {
         Button("Duplicate") { d.duplicate(p.selected) }
         Button("Compress…") { d.zip(p.selected) }
-        TagMenu(d: d, urls: p.selected)
+        TagMenu(p: p, d: d, urls: p.selected)
         Button("Invert Selection") { p.selected = Set(p.ids).subtracting(p.selected) }
         Button("Deselect All") { p.selected = [] }
       } label: {

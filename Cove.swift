@@ -607,7 +607,7 @@ struct Files: View {
         p.go(u.deletingLastPathComponent())
         p.selected = [u]
       }
-      TagMenu(d: d, urls: urls)
+      TagMenu(p: p, d: d, urls: urls)
       Button("Compress…") { d.zip(urls) }
       Button("Add to File Shelf") { d.collect(urls) }
       ShareLink(items: Array(urls)) { Label("Share", systemImage: "square.and.arrow.up") }
