@@ -1,7 +1,7 @@
 import QuickLook
 import SwiftUI
 
-let teal = Color(red: 0.04, green: 0.68, blue: 0.65)
+let teal = Color(red: 0.35, green: 0.55, blue: 1)
 @MainActor let windows = Windows.shared
 class Delegate: NSObject, NSApplicationDelegate {
   func application(_ application: NSApplication, open urls: [URL]) {
@@ -57,6 +57,15 @@ class Delegate: NSObject, NSApplicationDelegate {
           Button("Move to Trash…") { desk.trash() }.keyboardShortcut(.delete)
         }
         CommandMenu("Tools") {
+          Button("Find Action…") { desk.commandsOpen.toggle() }.keyboardShortcut("k")
+          Button("Save Workspace…") { Layouts.shared.save(desk) }.keyboardShortcut(
+            "s", modifiers: [.option, .command])
+          Button("Compress…") { desk.zip(desk.current.selected) }.disabled(
+            desk.current.selected.isEmpty)
+          Button("Invert Selection") {
+            desk.current.selected = Set(desk.current.ids).subtracting(desk.current.selected)
+          }.keyboardShortcut("i", modifiers: [.command, .shift])
+          Divider()
           Button("Undo Last Move, Rename or Trash") { desk.undoFile() }.keyboardShortcut(
             "z", modifiers: [.command, .option]
           ).disabled(desk.busy || desk.undoStack.isEmpty)
@@ -116,7 +125,7 @@ class Delegate: NSObject, NSApplicationDelegate {
 {
   Button(action: action) {
     Image(systemName: symbol).frame(width: 29, height: 29).contentShape(Rectangle())
-  }.buttonStyle(.plain).lift(1.12).help(title).accessibilityLabel(title)
+  }.buttonStyle(TapStyle()).lift(1.075).help(title).accessibilityLabel(title)
 }
 struct Browser: View {
   @Bindable var d: Desk
@@ -131,40 +140,43 @@ struct Browser: View {
       d.current.go(u)
     } label: {
       HStack(spacing: 10) {
-        Image(systemName: icon).foregroundStyle(teal).frame(width: 18)
+        Image(systemName: icon).symbolVariant(.fill).foregroundStyle(.secondary).frame(width: 18)
         Text(label).lineLimit(1)
         Spacer()
       }
-      .padding(8).background(
-        d.current.url.path == u.path ? teal.opacity(0.15) : Color.clear,
-        in: RoundedRectangle(cornerRadius: 8)
-      ).contentShape(Rectangle())
-    }.buttonStyle(.plain).lift(1.015).contextMenu {
+      .padding(.horizontal, 11).frame(height: 35).background {
+        if d.current.url.path == u.path {
+          RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(0.08))
+            .overlay(
+              RoundedRectangle(cornerRadius: 10).strokeBorder(
+                LinearGradient(
+                  colors: [.white.opacity(0.43), .white.opacity(0.05), .white.opacity(0.20)],
+                  startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7)
+            )
+            .matchedGeometryEffect(
+              id: d.pins.contains(u.path) && icon == "pin" ? "pinned" : "place", in: slide)
+        }
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain).lift(1.012).dropDestination(for: URL.self) { urls, _ in
+      guard !urls.isEmpty, urls.allSatisfy({ $0.isFileURL }) else { return false }
+      d.send(urls, u, false)
+      return true
+    }.contextMenu {
       Button("Open in New Tab") { d.tab(u) }
       Button("Open in New Window") { d.spawn?(u) }
       if d.pins.contains(u.path) { Button("Unpin") { d.pins.removeAll { $0 == u.path } } }
     }
   }
   func heading(_ s: String) -> some View {
-    Text(s).font(.caption.bold()).foregroundStyle(.secondary).padding(.leading, 9).padding(.top, 17)
+    Text(s).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(
+      .leading, 9
+    ).padding(.top, 17)
       .padding(.bottom, 4)
   }
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 0) {
       if d.showSidebar {
         VStack(alignment: .leading, spacing: 0) {
-          HStack {
-            Image(systemName: "water.waves").font(.title2.bold()).foregroundStyle(.white).frame(
-              width: 34, height: 34
-            ).background(
-              LinearGradient(
-                colors: [teal, .blue], startPoint: .topLeading, endPoint: .bottomTrailing),
-              in: RoundedRectangle(cornerRadius: 11)
-            ).lift(1.10)
-            Text("Cove").font(.title2.bold())
-            Spacer()
-            if d.busy { ProgressView().controlSize(.small) }
-          }.padding(9)
           ScrollView {
             VStack(alignment: .leading, spacing: 1) {
               heading("Favorites")
@@ -178,6 +190,19 @@ struct Browser: View {
                 ForEach(d.pins, id: \.self) { path in
                   let u = URL(fileURLWithPath: path)
                   place(u, u.lastPathComponent, "pin")
+                }
+              }
+              if !Layouts.shared.values.isEmpty {
+                heading("Workspaces")
+                ForEach(Layouts.shared.values) { item in
+                  Button {
+                    d.restoreLayout(item)
+                  } label: {
+                    HStack {
+                      Label(item.name, systemImage: "rectangle.3.group")
+                      Spacer()
+                    }.lineLimit(1).padding(9).contentShape(Rectangle())
+                  }.buttonStyle(.plain).lift()
                 }
               }
               heading("Locations")
@@ -196,64 +221,84 @@ struct Browser: View {
               d.current.hidden ? "Hide hidden files" : "Show hidden files",
               systemImage: d.current.hidden ? "eye.slash" : "eye")
           }.buttonStyle(.plain).foregroundStyle(.secondary).padding(10)
-        }.padding(10).frame(width: 196).glass(24, teal.opacity(0.055)).transition(
-          .move(edge: .leading).combined(with: .opacity))
+        }.padding(.horizontal, 13).padding(.bottom, 6).frame(width: 215)
+          .background(Color.black.opacity(0.23).ignoresSafeArea())
+          .overlay(alignment: .trailing) { Divider() }.transition(
+            .move(edge: .leading).combined(with: .opacity))
       }
       VStack(spacing: 0) {
         HStack(spacing: 5) {
           tool("sidebar.left", "Toggle sidebar") { d.showSidebar.toggle() }
-          ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-              HStack(spacing: 4) {
-                ForEach(d.tabs) { p in
-                  HStack(spacing: 5) {
-                    Button {
-                      d.index = d.tabs.firstIndex(where: { $0.id == p.id }) ?? 0
-                      d.onRight = false
-                    } label: {
-                      Label(p.url.lastPathComponent, systemImage: "folder.fill").lineLimit(1).frame(
-                        maxWidth: 150)
-                    }.buttonStyle(.plain)
-                    if d.tabs.count > 1 {
+          if d.tabs.count == 1 {
+            if d.right == nil { NavigationPill(p: d.left) }
+            Text(d.left.url.lastPathComponent).font(.system(size: 16, weight: .semibold)).lineLimit(
+              1
+            ).truncationMode(.middle).padding(.leading, 4)
+            Spacer()
+          } else {
+            ScrollViewReader { proxy in
+              ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                  ForEach(d.tabs) { p in
+                    HStack(spacing: 5) {
                       Button {
-                        if let i = d.tabs.firstIndex(where: { $0.id == p.id }) { d.close(i) }
+                        d.index = d.tabs.firstIndex(where: { $0.id == p.id }) ?? 0
+                        d.onRight = false
                       } label: {
-                        Image(systemName: "xmark").font(.caption2)
+                        Label(p.url.lastPathComponent, systemImage: "folder.fill").lineLimit(1)
+                          .frame(
+                            maxWidth: 150)
                       }.buttonStyle(.plain)
-                    }
-                  }.padding(.horizontal, 12).frame(height: 32).background {
-                    if p.id == d.left.id {
-                      Capsule().fill(teal.opacity(0.20)).matchedGeometryEffect(id: "tab", in: slide)
-                    }
-                  }.lift(1.02).help(p.url.path).id(p.id)
+                      if d.tabs.count > 1 {
+                        Button {
+                          if let i = d.tabs.firstIndex(where: { $0.id == p.id }) { d.close(i) }
+                        } label: {
+                          Image(systemName: "xmark").font(.caption2)
+                        }.buttonStyle(.plain)
+                      }
+                    }.padding(.horizontal, 12).frame(height: 32).background {
+                      if p.id == d.left.id {
+                        Capsule().fill(teal.opacity(0.20)).matchedGeometryEffect(
+                          id: "tab", in: slide)
+                      }
+                    }.lift(1.02).help(p.url.path).id(p.id)
+                  }
                 }
-              }
-            }.onChange(of: d.left.id) { _, id in proxy.scrollTo(id) }
+              }.onChange(of: d.left.id) { _, id in proxy.scrollTo(id) }
+            }
           }
           if d.busy {
             ProgressView().controlSize(.small)
             Text(d.activity + (d.pending.isEmpty ? "" : " +\(d.pending.count)")).font(.caption)
               .lineLimit(1).help(d.activity)
           }
-          Shelf(d: d)
-          GlassControls()
-          tool("plus.rectangle.on.rectangle", "New window • ⌘N") { d.spawn?(d.current.url) }
-          tool("plus", "New tab") { d.tab(d.current.url) }
-          tool(d.current.inspector ? "sidebar.right" : "info.circle", "Inspector • ⌘I") {
-            d.current.inspector.toggle()
-          }
-          Divider().frame(height: 20)
-          if d.right != nil {
-            tool("arrow.left.arrow.right", "Select names unique to each pane") { d.compare() }
-          }
-          tool(
-            d.right == nil ? "rectangle.split.2x1" : "rectangle.split.2x1.fill", "Toggle split view"
-          ) { d.split() }
-        }.padding(.horizontal, 10).padding(.vertical, 6).glass(22).padding(.bottom, 9)
+          HStack(spacing: 2) {
+            tool("command", "Find an action • ⌘K") { d.commandsOpen.toggle() }
+            WorkspaceMenu(d: d)
+            Shelf(d: d)
+            GlassControls()
+          }.padding(.horizontal, 6).padding(.vertical, 3).lens()
+          HStack(spacing: 2) {
+            tool("plus.rectangle.on.rectangle", "New window • ⌘N") { d.spawn?(d.current.url) }
+            tool("plus", "New tab") { d.tab(d.current.url) }
+            tool(d.current.inspector ? "sidebar.right" : "info.circle", "Inspector • ⌘I") {
+              d.current.inspector.toggle()
+            }
+            Divider().frame(height: 20)
+            if d.right != nil {
+              tool("arrow.left.arrow.right", "Select names unique to each pane") { d.compare() }
+            }
+            tool(
+              d.right == nil ? "rectangle.split.2x1" : "rectangle.split.2x1.fill",
+              "Toggle split view"
+            ) { d.split() }
+          }.padding(.horizontal, 6).padding(.vertical, 3).lens()
+        }.padding(.horizontal, 14).padding(.vertical, 5)
         GeometryReader { geo in
-          HStack(spacing: 10) {
+          HStack(spacing: 0) {
             Files(p: d.left, d: d).id(d.left.id)
             if let r = d.right {
+              Divider()
               Files(p: r, d: d).id(r.id).transition(
                 .scale(scale: 0.96, anchor: .trailing).combined(with: .opacity))
             }
@@ -270,7 +315,18 @@ struct Browser: View {
           }.animation(reduced ? nil : .snappy(duration: 0.2), value: d.current.inspector)
         }
       }
-    }.padding(10).background(Sea())
+    }.background(Sea()).disabled(d.commandsOpen)
+      .overlay {
+        if d.commandsOpen {
+          ZStack {
+            Color.black.opacity(0.20).ignoresSafeArea().onTapGesture { d.commandsOpen = false }
+            CommandPanel(d: d).transition(
+              reduced ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+          }
+        }
+      }
+      .animation(reduced ? nil : .spring(duration: 0.21, bounce: 0.10), value: d.commandsOpen)
+      .animation(reduced ? nil : .spring(duration: 0.24, bounce: 0.06), value: d.current.url)
       .animation(reduced ? nil : .spring(duration: 0.26, bounce: 0.12), value: d.showSidebar)
       .animation(reduced ? nil : .spring(duration: 0.26, bounce: 0.12), value: d.right?.id)
       .animation(reduced ? nil : .snappy(duration: 0.21), value: d.left.id)
@@ -283,6 +339,7 @@ struct Files: View {
   @Environment(\.accessibilityReduceMotion) var reduced
   @LocalState var address = ""
   @FocusState var editing: Bool
+  @Namespace var modes
   func edit() {
     focus()
     address = p.url.path
@@ -302,9 +359,7 @@ struct Files: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 1) {
-        tool("chevron.left", "Back") { p.history(true) }.disabled(p.back.isEmpty)
-        tool("chevron.right", "Forward") { p.history(false) }.disabled(p.forward.isEmpty)
-        tool("arrow.up", "Parent folder") { p.go(p.url.deletingLastPathComponent()) }
+        if d.tabs.count > 1 || d.right != nil { NavigationPill(p: p) }
         HStack {
           Button {
             p.recursive.toggle()
@@ -339,9 +394,13 @@ struct Files: View {
               tool(m.icon, m.rawValue) {
                 focus()
                 p.mode = m
-              }.background(m == p.mode ? teal.opacity(0.22) : Color.clear, in: Circle())
+              }.background {
+                if m == p.mode {
+                  Circle().fill(.primary.opacity(0.13)).matchedGeometryEffect(id: "mode", in: modes)
+                }
+              }
             }
-          }.padding(2).background(.primary.opacity(0.055), in: Capsule())
+          }.padding(3).lens().padding(.horizontal, 5)
         } else {
           Menu {
             ForEach(DisplayMode.allCases, id: \.self) { m in
@@ -365,6 +424,9 @@ struct Files: View {
           }
           Toggle("Search subfolders", isOn: $p.recursive)
           Divider()
+          Picker("Group by", selection: $p.group) {
+            ForEach(Grouping.allCases, id: \.self) { g in Text(g.rawValue).tag(g) }
+          }
           Picker("Sort by", selection: $p.order) {
             ForEach(Order.allCases, id: \.self) { Text($0.rawValue) }
           }
@@ -410,9 +472,17 @@ struct Files: View {
             ForEach(Kind.allCases, id: \.self) { k in Text(k.rawValue).tag(k) }
           }
           Divider()
+          let tags = p.tagChoices
+          if !tags.isEmpty {
+            Menu("Filter by Tag") {
+              ForEach(tags.sorted(), id: \.self) { tag in
+                Button(tag) { p.query = "tag:" + tag.replacingOccurrences(of: " ", with: "%20") }
+              }
+            }
+          }
           Button("Search tips…") {
             d.message(
-              "Combine words with ext:jpg,png, min:5, max:50 or days:7. Sizes use MB. Use ⇧⌘F to include subfolders."
+              "Combine words with tag:review, ext:jpg,png, min:5, max:50 or days:7. Sizes use MB. Use ⇧⌘F to include subfolders."
             )
           }
         } label: {
@@ -472,8 +542,14 @@ struct Files: View {
           p.selected.isEmpty
             ? (p.items.count == 1 ? "1 item" : "\(p.items.count) items")
             : "\(p.selected.count) selected"
-        ).foregroundStyle(.secondary)
+        ).foregroundStyle(.secondary).contentTransition(.numericText()).animation(
+          reduced ? nil : .snappy(duration: 0.19), value: p.selected.count)
         Spacer()
+        if !p.selected.isEmpty && d.right == nil && p.mode != .gallery {
+          SelectionTools(p: p, d: d).transition(
+            reduced ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
+          Spacer()
+        }
         if p.mode == .grid {
           Slider(value: $p.thumb, in: 78...260, step: 2).frame(width: d.right == nil ? 116 : 54)
             .help("Thumbnail size")
@@ -489,8 +565,9 @@ struct Files: View {
           }.disabled(p.selected.isEmpty)
         }
         if let problem = p.problem, !p.items.isEmpty { Text(problem).lineLimit(1).help(problem) }
-      }.font(.caption).padding(.horizontal, 14).frame(height: 36)
-    }.frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 22)).glass(22)
+      }.font(.caption).padding(.horizontal, 14).frame(height: 46)
+        .animation(reduced ? nil : .spring(duration: 0.22, bounce: 0.13), value: p.selected.isEmpty)
+    }.frame(maxWidth: .infinity).clipped()
       .contentShape(Rectangle())
       .animation(reduced ? nil : .easeOut(duration: 0.16), value: p.mode)
       .onChange(of: d.pathID) { _, id in
@@ -530,6 +607,8 @@ struct Files: View {
         p.go(u.deletingLastPathComponent())
         p.selected = [u]
       }
+      TagMenu(d: d, urls: urls)
+      Button("Compress…") { d.zip(urls) }
       Button("Add to File Shelf") { d.collect(urls) }
       ShareLink(items: Array(urls)) { Label("Share", systemImage: "square.and.arrow.up") }
       Button("Inspect") {
@@ -603,31 +682,46 @@ struct Files: View {
       Gallery(p: p, d: d).contextMenu { actions(p.selected) }
     } else if p.mode == .grid {
       ScrollView {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: p.thumb + 14))], spacing: 10) {
-          ForEach(p.items) { e in
-            VStack {
-              if e.kind == .video {
-                Skimmer(e: e, size: p.thumb).onDrag { NSItemProvider(object: e.id as NSURL) }
-              } else {
-                icon(e, p.thumb)
+        LazyVStack(alignment: .leading, spacing: 7) {
+          ForEach(p.sections) { section in
+            if p.group != .none { GroupTitle(section: section) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: p.thumb + 14))], spacing: 14) {
+              ForEach(section.entries) { e in
+                VStack {
+                  if e.folder {
+                    FolderArt(size: p.thumb).onDrag { NSItemProvider(object: e.id as NSURL) }
+                  } else if e.kind == .video {
+                    Skimmer(e: e, size: p.thumb).onDrag { NSItemProvider(object: e.id as NSURL) }
+                  } else {
+                    icon(e, p.thumb)
+                  }
+                  HStack(spacing: 3) {
+                    Text(e.name).lineLimit(1).truncationMode(.middle)
+                    TagDots(tags: e.tags)
+                  }
+                  if e.folder {
+                    FolderCount(e: e, hidden: p.hidden)
+                  } else {
+                    Text(e.size).font(.caption).foregroundStyle(.secondary)
+                  }
+                }
+                .frame(maxWidth: .infinity).padding(6).background(
+                  p.selected.contains(e.id) ? teal.opacity(0.2) : Color.clear,
+                  in: RoundedRectangle(cornerRadius: 10)
+                ).contentShape(Rectangle())
+                .help(e.name).lift(1.035).onTapGesture(count: 2) {
+                  focus()
+                  d.open(e.id)
+                }
+                .onTapGesture {
+                  focus()
+                  p.select(e.id)
+                }
+                .contextMenu { actions(p.selected.contains(e.id) ? p.selected : [e.id]) }
               }
-              Text(e.name).lineLimit(2).multilineTextAlignment(.center).frame(height: 34)
             }
-            .frame(maxWidth: .infinity).padding(6).background(
-              p.selected.contains(e.id) ? teal.opacity(0.2) : Color.clear,
-              in: RoundedRectangle(cornerRadius: 10)
-            ).contentShape(Rectangle())
-            .lift(1.05).onTapGesture(count: 2) {
-              focus()
-              d.open(e.id)
-            }
-            .onTapGesture {
-              focus()
-              p.select(e.id)
-            }
-            .contextMenu { actions(p.selected.contains(e.id) ? p.selected : [e.id]) }
           }
-        }.padding(12)
+        }.padding(.horizontal, 18).padding(.vertical, 9)
       }.focusable().focusEffectDisabled()
         .onKeyPress(.leftArrow) {
           p.step(-1)
@@ -646,26 +740,34 @@ struct Files: View {
         }
     } else {
       List(selection: $p.selected) {
-        ForEach(p.items) { e in
-          HStack(spacing: 10) {
-            icon(e, 29)
-            VStack(alignment: .leading) {
-              Text(e.name).lineLimit(1).truncationMode(.middle)
-              if p.recursive && (!p.query.isEmpty || p.kind != .all) {
-                Text(e.id.deletingLastPathComponent().path).font(.caption).foregroundStyle(
-                  .secondary
-                ).lineLimit(1).truncationMode(.head)
-              }
+        ForEach(p.sections) { section in
+          Section {
+            ForEach(section.entries) { e in
+              HStack(spacing: 10) {
+                icon(e, 29)
+                VStack(alignment: .leading) {
+                  Text(e.name).lineLimit(1).truncationMode(.middle)
+                  if p.recursive && (!p.query.isEmpty || p.kind != .all) {
+                    Text(e.id.deletingLastPathComponent().path).font(.caption).foregroundStyle(
+                      .secondary
+                    ).lineLimit(1).truncationMode(.head)
+                  }
+                }
+                Spacer()
+                TagDots(tags: e.tags)
+                if d.right == nil {
+                  Text(e.date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(
+                    .secondary
+                  ).font(.callout)
+                }
+                Text(e.size).monospacedDigit().foregroundStyle(.secondary).frame(
+                  width: 78, alignment: .trailing)
+              }.padding(.vertical, 3).contentShape(Rectangle()).lift(1.003).tag(e.id).help(
+                e.id.path)
             }
-            Spacer()
-            if d.right == nil {
-              Text(e.date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(
-                .secondary
-              ).font(.callout)
-            }
-            Text(e.size).monospacedDigit().foregroundStyle(.secondary).frame(
-              width: 78, alignment: .trailing)
-          }.padding(.vertical, 3).contentShape(Rectangle()).lift(1.003).tag(e.id).help(e.id.path)
+          } header: {
+            if p.group != .none { GroupTitle(section: section) }
+          }
         }
       }.scrollContentBackground(.hidden).listStyle(.inset).contextMenu(forSelectionType: URL.self) {
         urls in

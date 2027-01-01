@@ -88,7 +88,7 @@ struct SearchSpec {
         let value = String(pair[1])
         switch pair[0] {
         case "tag":
-          tag = value
+          tag = value.replacingOccurrences(of: "%20", with: " ")
           continue
         case "ext":
           extensions.append(contentsOf: value.split(separator: ",").map(String.init))
@@ -135,6 +135,7 @@ enum Order: String, Codable, CaseIterable {
   var forward = [URL]()
   var items = [Entry]()
   var selected = Set<URL>()
+  var tagChoices = Set<String>()
   var source = [Entry]()
   var ids = [URL]()
   var recursive = false {
@@ -246,6 +247,7 @@ enum Order: String, Codable, CaseIterable {
       forward = []
     }
     url = u
+    tagChoices = []
     selected = []
     source = []
     items = []
@@ -325,6 +327,7 @@ enum Order: String, Codable, CaseIterable {
   }
   func finish(_ rows: [Entry], _ message: String?) {
     guard !Task.isCancelled else { return }
+    tagChoices = Set(rows.flatMap(\.tags))
     source = rows
     filter()
     problem = message

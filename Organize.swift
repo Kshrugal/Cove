@@ -156,13 +156,11 @@ extension Desk {
   }
 }
 func updateTag(_ name: String, _ file: URL, remove: Bool = false) throws {
-  var url = URL(fileURLWithPath: file.path)
+  let url = URL(fileURLWithPath: file.path)
   let values = try url.resourceValues(forKeys: [.tagNamesKey])
   var tags = values.tagNames ?? []
   if remove { tags.removeAll { $0 == name } } else if !tags.contains(name) { tags.append(name) }
-  var update = URLResourceValues()
-  update.tagNames = tags
-  try url.setResourceValues(update)
+  try (url as NSURL).setResourceValue(tags, forKey: .tagNamesKey)
 }
 func makeArchive(_ files: Set<URL>, to target: URL) throws {
   let root = target.deletingLastPathComponent()
