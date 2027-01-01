@@ -89,6 +89,35 @@ import Foundation
     let independent = Desk(base)
     precondition(
       independent.shelf.isEmpty && independent.current.url == base && desk.current.url == b)
+    let snapshot = Layout("Trial", desk)
+    let decoded = try JSONDecoder().decode(Layout.self, from: JSONEncoder().encode(snapshot))
+    decoded.restore(independent)
+    precondition(
+      independent.current.url == desk.current.url && independent.tabs.count == desk.tabs.count)
+    let now = Date()
+    try fm.setAttributes(
+      [.modificationDate: Calendar.current.date(byAdding: .day, value: -1, to: now)!],
+      ofItemAtPath: imageURL.path)
+    let entries = [Entry(f), Entry(imageURL)]
+    precondition(Grouping.modified.sections(entries, now: now).map(\.id) == ["Today", "Yesterday"])
+    precondition(Grouping.kind.sections(entries).count == 2)
+    precondition(Grouping.size.sections(entries).first?.id == "Under 1 MB")
+    let archive = a.appendingPathComponent("Example.zip")
+    try makeArchive([f, second], to: archive)
+    let header = try Data(contentsOf: archive).prefix(2)
+    precondition(header == Data("PK".utf8))
+    do {
+      try makeArchive([f], to: archive)
+      fatalError("Overwrote archive")
+    } catch {}
+    if CommandLine.arguments.contains("--tags") {
+      try updateTag("Client", f)
+      try updateTag("Review", f)
+      precondition(SearchSpec("tag:review").matchesMetadata(Entry(f)))
+      try updateTag("Client", f, remove: true)
+      precondition(Entry(URL(fileURLWithPath: f.path)).tags == ["Review"])
+    }
+    print("Workspace restoration, grouped browsing and ZIP creation passed")
     print("Search predicates, media filtering, gallery, shelf and window isolation passed")
     print(
       "Copy, move, collision, recursion, filter, search, queue, duplicate, undo, tabs and history passed"

@@ -9,14 +9,16 @@ struct Entry: Identifiable {
   let date: Date
   let bytes: Int
   let name: String
+  let tags: [String]
   var size: String {
     folder ? "—" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
   }
   static let keys: [URLResourceKey] = [
-    .isDirectoryKey, .isPackageKey, .contentModificationDateKey, .fileSizeKey,
+    .tagNamesKey, .isDirectoryKey, .isPackageKey, .contentModificationDateKey, .fileSizeKey,
   ]
   init(_ u: URL) {
     let v = try? u.resourceValues(forKeys: Set(Self.keys))
+    tags = v?.tagNames ?? []
     id = u
     name = u.lastPathComponent
     folder = v?.isDirectory == true && v?.isPackage != true
@@ -24,7 +26,7 @@ struct Entry: Identifiable {
     bytes = v?.fileSize ?? 0
   }
 }
-enum DisplayMode: String, CaseIterable {
+enum DisplayMode: String, Codable, CaseIterable {
   case list = "List"
   case grid = "Grid"
   case gallery = "Gallery"
@@ -36,7 +38,7 @@ enum DisplayMode: String, CaseIterable {
     }
   }
 }
-enum Kind: String, CaseIterable {
+enum Kind: String, Codable, CaseIterable {
   case all = "All"
   case image = "Photos"
   case video = "Videos"
@@ -72,6 +74,7 @@ extension Entry {
   }
 }
 struct SearchSpec {
+  var tag: String?
   var terms = [String]()
   var extensions = [String]()
   var minimum: Int64?
@@ -84,6 +87,9 @@ struct SearchSpec {
       if pair.count == 2 {
         let value = String(pair[1])
         switch pair[0] {
+        case "tag":
+          tag = value
+          continue
         case "ext":
           extensions.append(contentsOf: value.split(separator: ",").map(String.init))
           continue
@@ -108,13 +114,16 @@ struct SearchSpec {
       && terms.allSatisfy { url.lastPathComponent.localizedStandardContains($0) }
   }
   func matchesMetadata(_ e: Entry) -> Bool {
+    if let tag, !e.tags.contains(where: { $0.localizedCaseInsensitiveContains(tag) }) {
+      return false
+    }
     if let minimum, e.folder || Int64(e.bytes) < minimum { return false }
     if let maximum, e.folder || Int64(e.bytes) > maximum { return false }
     if let days, e.date.timeIntervalSinceNow < -Double(days) * 86400 { return false }
     return true
   }
 }
-enum Order: String, CaseIterable {
+enum Order: String, Codable, CaseIterable {
   case name = "Name"
   case date = "Modified"
   case size = "Size"
@@ -160,7 +169,9 @@ enum Order: String, CaseIterable {
   var mode = DisplayMode.list {
     didSet { if mode == .gallery && selected.isEmpty, let first = ids.first { selected = [first] } }
   }
-  var thumb: Double = 138
+  var group = Grouping.none { didSet { filter() } }
+  var sections = [FileSection]()
+  var thumb: Double = 98
   var inspector = false
   var anchor: URL?
   func select(_ u: URL) {
@@ -190,6 +201,8 @@ enum Order: String, CaseIterable {
       : source.filter {
         (kind == .all || $0.kind == kind) && spec.matchesName($0.id) && spec.matchesMetadata($0)
       }
+    sections = group.sections(items)
+    if group != .none { items = sections.flatMap(\.entries) }
     ids = items.map(\.id)
     if !selected.isEmpty { selected.formIntersection(ids) }
     if mode == .gallery && selected.isEmpty, let first = ids.first { selected = [first] }
@@ -205,6 +218,10 @@ enum Order: String, CaseIterable {
   @ObservationIgnored nonisolated(unsafe) var watcher: DispatchSourceFileSystemObject?
   init(_ u: URL) {
     url = u
+    if u.lastPathComponent == "Downloads" || u == home {
+      mode = .grid
+      group = .modified
+    }
     watch()
     reload()
   }
@@ -327,6 +344,8 @@ func transfer(_ urls: [URL], to target: URL, move: Bool) throws {
   }
 }
 @MainActor @Observable final class Desk {
+  var previousLayout: Layout?
+  var commandsOpen = false
   var tabs: [Pane]
   init(_ url: URL = home) { tabs = [Pane(url)] }
   var spawn: ((URL) -> Void)?
