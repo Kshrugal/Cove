@@ -333,6 +333,7 @@ struct Browser: View {
   }
 }
 struct Files: View {
+  @AppStorage("countHomeChildren") var countHomeChildren = false
   @Bindable var p: Pane
   @Bindable var d: Desk
   @FocusState var searching: Bool
@@ -476,7 +477,7 @@ struct Files: View {
           if !tags.isEmpty {
             Menu("Filter by Tag") {
               ForEach(tags.sorted(), id: \.self) { tag in
-                Button(tag) { p.query = "tag:" + tag.replacingOccurrences(of: " ", with: "%20") }
+                Button(tag) { p.query = SearchSpec.tagQuery(tag) }
               }
             }
           }
@@ -700,7 +701,11 @@ struct Files: View {
                     TagDots(tags: e.tags)
                   }
                   if e.folder {
-                    FolderCount(e: e, hidden: p.hidden)
+                    if !countHomeChildren && e.id.deletingLastPathComponent().path == home.path {
+                      Text("Folder").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                      FolderCount(e: e, hidden: p.hidden)
+                    }
                   } else {
                     Text(e.size).font(.caption).foregroundStyle(.secondary)
                   }

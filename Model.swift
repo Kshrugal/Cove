@@ -17,7 +17,10 @@ struct Entry: Identifiable {
     .tagNamesKey, .isDirectoryKey, .isPackageKey, .contentModificationDateKey, .fileSizeKey,
   ]
   init(_ u: URL) {
-    let v = try? u.resourceValues(forKeys: Set(Self.keys))
+    // Filesystems without tag support must still report directories and packages.
+    let v =
+      (try? u.resourceValues(forKeys: Set(Self.keys)))
+      ?? (try? u.resourceValues(forKeys: Set(Self.keys).subtracting([.tagNamesKey])))
     tags = v?.tagNames ?? []
     id = u
     name = u.lastPathComponent
@@ -74,6 +77,9 @@ extension Entry {
   }
 }
 struct SearchSpec {
+  static func tagQuery(_ name: String) -> String {
+    "tag:" + (name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name)
+  }
   var tag: String?
   var terms = [String]()
   var extensions = [String]()
@@ -88,7 +94,7 @@ struct SearchSpec {
         let value = String(pair[1])
         switch pair[0] {
         case "tag":
-          tag = value.replacingOccurrences(of: "%20", with: " ")
+          tag = value.removingPercentEncoding ?? value
           continue
         case "ext":
           extensions.append(contentsOf: value.split(separator: ",").map(String.init))
@@ -114,7 +120,8 @@ struct SearchSpec {
       && terms.allSatisfy { url.lastPathComponent.localizedStandardContains($0) }
   }
   func matchesMetadata(_ e: Entry) -> Bool {
-    if let tag, !e.tags.contains(where: { $0.localizedCaseInsensitiveContains(tag) }) {
+    if let tag, !e.tags.contains(where: { $0.localizedCaseInsensitiveCompare(tag) == .orderedSame })
+    {
       return false
     }
     if let minimum, e.folder || Int64(e.bytes) < minimum { return false }

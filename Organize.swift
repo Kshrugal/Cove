@@ -173,10 +173,21 @@ func makeArchive(_ files: Set<URL>, to target: URL) throws {
   let process = Process()
   process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
   process.currentDirectoryURL = root
-  process.arguments = ["-qry", archive.path] + files.map { "./" + $0.lastPathComponent }.sorted()
+  // Fail closed on missing inputs. File names are literal, even if they include glob characters.
+  process.environment = ["PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
+  process.arguments =
+    ["-qry", "-nw", "-MM", archive.path] + files.map { "./" + $0.lastPathComponent }.sorted()
   process.standardInput = FileHandle.nullDevice
+  process.standardOutput = FileHandle.nullDevice
   try process.run()
   process.waitUntilExit()
-  guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
+  guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+    throw NSError(
+      domain: "Cove.Archive", code: Int(process.terminationStatus),
+      userInfo: [
+        NSLocalizedDescriptionKey:
+          "ZIP creation failed. Check that all selected files are still available and readable, and that there is enough disk space."
+      ])
+  }
   try fm.moveItem(at: archive, to: target)
 }

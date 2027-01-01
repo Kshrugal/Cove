@@ -104,16 +104,44 @@ import Foundation
     precondition(Grouping.size.sections(entries).first?.id == "Under 1 MB")
     let archive = a.appendingPathComponent("Example.zip")
     try makeArchive([f, second], to: archive)
-    let header = try Data(contentsOf: archive).prefix(2)
+    let archiveBytes = try Data(contentsOf: archive)
+    let header = archiveBytes.prefix(2)
     precondition(header == Data("PK".utf8))
     do {
       try makeArchive([f], to: archive)
       fatalError("Overwrote archive")
     } catch {}
+    let missing = a.appendingPathComponent("missing.txt")
+    let partial = a.appendingPathComponent("partial.zip")
+    do {
+      try makeArchive([f, missing], to: partial)
+      fatalError("Partial archive accepted")
+    } catch {}
+    precondition(!fm.fileExists(atPath: partial.path))
+    let odd = a.appendingPathComponent("-[test] space.txt")
+    try Data("literal".utf8).write(to: odd)
+    let literal = a.appendingPathComponent("literal.zip")
+    try makeArchive([odd], to: literal)
+    let check = Process()
+    check.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+    check.arguments = ["-Z1", literal.path]
+    let output = Pipe()
+    check.standardOutput = output
+    try check.run()
+    let names = output.fileHandleForReading.readDataToEndOfFile()
+    check.waitUntilExit()
+    precondition(
+      check.terminationStatus == 0
+        && String(decoding: names, as: UTF8.self) == odd.lastPathComponent + "\n")
+    let original = try Data(contentsOf: archive)
+    precondition(original == archiveBytes)
+    let special = "Work %20: Summer"
+    precondition(SearchSpec(SearchSpec.tagQuery(special)).tag == special.lowercased())
     if CommandLine.arguments.contains("--tags") {
       try updateTag("Client", f)
       try updateTag("Review", f)
       precondition(SearchSpec("tag:review").matchesMetadata(Entry(f)))
+      precondition(!SearchSpec("tag:view").matchesMetadata(Entry(f)))
       try updateTag("Client", f, remove: true)
       precondition(Entry(URL(fileURLWithPath: f.path)).tags == ["Review"])
     }
